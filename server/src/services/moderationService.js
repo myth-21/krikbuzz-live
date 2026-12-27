@@ -31,10 +31,18 @@ const MODERATION_RESPONSE_SCHEMA = {
 const isUsableApiKey = (apiKey) =>
   typeof apiKey === 'string' && !PLACEHOLDER_API_KEYS.has(apiKey.trim());
 
+/**
+ * Gemini 2.5 Flash / Flash-Lite support disabling thinking tokens via thinkingBudget: 0.
+ * Gemini 2.5 Pro requires a non-zero minimum thinking budget, so restrict to 2.5 Flash models.
+ */
+const supportsZeroThinkingBudget = (modelName) =>
+  /^gemini-2\.5-flash/i.test(String(modelName || '').trim());
+
 const sanitizeDiagnosticText = (value, maxLength = 300) => {
   if (typeof value !== 'string') return '';
   return value
     .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED_KEY]')
+    .replace(/AQ\.[0-9A-Za-z\-_.]{10,}/g, '[REDACTED_KEY]')
     .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
     .replace(/\s+/g, ' ')
     .trim()
@@ -133,6 +141,16 @@ export const createModerationService = ({
       model
     )}:generateContent`;
 
+    const generationConfig = {
+      temperature: 0,
+      maxOutputTokens: 512,
+      responseMimeType: 'application/json',
+      responseSchema: MODERATION_RESPONSE_SCHEMA,
+      ...(supportsZeroThinkingBudget(model)
+        ? { thinkingConfig: { thinkingBudget: 0 } }
+        : {}),
+    };
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -158,12 +176,7 @@ export const createModerationService = ({
               ],
             },
           ],
-          generationConfig: {
-            temperature: 0,
-            maxOutputTokens: 160,
-            responseMimeType: 'application/json',
-            responseSchema: MODERATION_RESPONSE_SCHEMA,
-          },
+          generationConfig,
         }),
       });
 
@@ -211,15 +224,21 @@ export const createModerationService = ({
         };
       }
 
-      const rawJson = candidate?.content?.parts?.[0]?.text;
+      const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+      const rawJson = parts.find((p) => !p?.thought && typeof p?.text === 'string')?.text;
+      const baseDiagnostics = {
+        model,
+        httpStatus: response.status,
+        finishReason: candidate?.finishReason ?? null,
+        blockReason: blockReason ?? null,
+        partsCount: parts.length,
+        rawLength: typeof rawJson === 'string' ? rawJson.length : 0,
+        timedOut: false,
+      };
+
       if (typeof rawJson !== 'string' || !rawJson.trim()) {
         logger.error?.(
-          `[moderation] Empty moderation response payload. Failing closed. ${JSON.stringify({
-            model,
-            httpStatus: response.status,
-            finishReason: candidate?.finishReason ?? null,
-            timedOut: false,
-          })}`
+          `[moderation] Empty moderation response payload. Failing closed. ${JSON.stringify(baseDiagnostics)}`
         );
         return {
           allowed: false,
@@ -234,12 +253,7 @@ export const createModerationService = ({
         decision = JSON.parse(rawJson);
       } catch {
         logger.error?.(
-          `[moderation] Malformed JSON from moderation provider. Failing closed. ${JSON.stringify({
-            model,
-            httpStatus: response.status,
-            finishReason: candidate?.finishReason ?? null,
-            timedOut: false,
-          })}`
+          `[moderation] Malformed JSON from moderation provider. Failing closed. ${JSON.stringify(baseDiagnostics)}`
         );
         return {
           allowed: false,
@@ -251,12 +265,7 @@ export const createModerationService = ({
 
       if (typeof decision?.approved !== 'boolean') {
         logger.error?.(
-          `[moderation] Moderation JSON missing boolean "approved". Failing closed. ${JSON.stringify({
-            model,
-            httpStatus: response.status,
-            finishReason: candidate?.finishReason ?? null,
-            timedOut: false,
-          })}`
+          `[moderation] Moderation JSON missing boolean "approved". Failing closed. ${JSON.stringify(baseDiagnostics)}`
         );
         return {
           allowed: false,

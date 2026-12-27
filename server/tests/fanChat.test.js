@@ -505,3 +505,200 @@ describe('Phase 4 Step 3: Fan Chat, AI Moderation, Rate Limiting & WS', () => {
     assert.deepEqual(list.map((m) => m.id), ['m1', 'm2']);
   });
 });
+
+describe('Gemini moderationService hardening', () => {
+  const createCaptureLogger = () => {
+    const warnings = [];
+    const errors = [];
+    return {
+      warnings,
+      errors,
+      warn: (msg) => warnings.push(String(msg)),
+      error: (msg) => errors.push(String(msg)),
+    };
+  };
+
+  it('sends thinkingConfig: { thinkingBudget: 0 } and maxOutputTokens: 512 for gemini-2.5-flash, and omits thinkingConfig for non-2.5-flash models', async () => {
+    const capturedBodies = [];
+    const logger = createCaptureLogger();
+
+    const flashSvc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-2.5-flash',
+      fetchImpl: async (_url, opts) => {
+        capturedBodies.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { thought: true, text: 'Evaluating message safety...' },
+                    { text: JSON.stringify({ approved: true, categories: [], reason: '' }) },
+                  ],
+                },
+              },
+            ],
+          }),
+        };
+      },
+      logger,
+    });
+
+    const flashRes = await flashSvc.moderateChatMessage('What a cover drive!');
+    assert.equal(flashRes.allowed, true);
+    assert.equal(flashRes.status, 'approved');
+    assert.equal(capturedBodies[0].generationConfig.maxOutputTokens, 512);
+    assert.deepEqual(capturedBodies[0].generationConfig.thinkingConfig, { thinkingBudget: 0 });
+
+    const proSvc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-2.5-pro',
+      fetchImpl: async (_url, opts) => {
+        capturedBodies.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify({ approved: true, categories: [], reason: '' }) }],
+                },
+              },
+            ],
+          }),
+        };
+      },
+      logger,
+    });
+
+    const proRes = await proSvc.moderateChatMessage('Nice bowling!');
+    assert.equal(proRes.allowed, true);
+    assert.equal(capturedBodies[1].generationConfig.maxOutputTokens, 512);
+    assert.equal('thinkingConfig' in capturedBodies[1].generationConfig, false);
+  });
+
+  it('fails closed and logs partsCount, blockReason, and rawLength for empty, MAX_TOKENS, and malformed JSON responses', async () => {
+    const scenarios = [
+      {
+        name: 'empty parts',
+        payload: { candidates: [{ finishReason: 'STOP', content: { parts: [] } }] },
+        expectedPartsCount: 0,
+        expectedFinishReason: 'STOP',
+      },
+      {
+        name: 'MAX_TOKENS thought-only response',
+        payload: {
+          candidates: [
+            {
+              finishReason: 'MAX_TOKENS',
+              content: { parts: [{ thought: true, text: 'Still thinking...' }] },
+            },
+          ],
+        },
+        expectedPartsCount: 1,
+        expectedFinishReason: 'MAX_TOKENS',
+      },
+      {
+        name: 'malformed JSON',
+        payload: {
+          candidates: [
+            { finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"approved": tr' }] } },
+          ],
+        },
+        expectedPartsCount: 1,
+        expectedFinishReason: 'MAX_TOKENS',
+        expectedRawLength: 15,
+      },
+    ];
+
+    for (const s of scenarios) {
+      const logger = createCaptureLogger();
+      const svc = createModerationService({
+        apiKey: 'test-key-value',
+        model: 'gemini-2.5-flash',
+        fetchImpl: async () => ({ ok: true, json: async () => s.payload }),
+        logger,
+      });
+
+      const res = await svc.moderateChatMessage('Test message');
+      assert.equal(res.allowed, false, `${s.name} must fail closed`);
+      assert.equal(res.status, 'unavailable', `${s.name} must return unavailable`);
+      assert.equal(logger.errors.length, 1);
+
+      const line = logger.errors[0];
+      assert.ok(line.includes(`"partsCount":${s.expectedPartsCount}`), `${s.name}: missing partsCount`);
+      assert.ok(line.includes('"blockReason":null'), `${s.name}: missing blockReason`);
+      assert.ok(line.includes(`"finishReason":"${s.expectedFinishReason}"`), `${s.name}: missing finishReason`);
+      if (s.expectedRawLength !== undefined) {
+        assert.ok(line.includes(`"rawLength":${s.expectedRawLength}`), `${s.name}: missing rawLength`);
+      } else {
+        assert.ok(line.includes('"rawLength":0'), `${s.name}: expected rawLength 0`);
+      }
+    }
+  });
+
+  it('redacts AQ. and AIza tokens on Gemini HTTP errors, logs timeout diagnostics, and fails closed on missing API key', async () => {
+    const httpLogger = createCaptureLogger();
+    const httpSvc = createModerationService({
+      apiKey: 'AQ.FakeTestKeyForRedactionCheck123456',
+      model: 'gemini-2.5-flash',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        text: async () =>
+          JSON.stringify({
+            error: {
+              code: 403,
+              status: 'PERMISSION_DENIED',
+              message:
+                'Rejected key AQ.FakeTestKeyForRedactionCheck123456 and AIzaSyFakeKeyValue9876543210',
+            },
+          }),
+      }),
+      logger: httpLogger,
+    });
+    const httpRes = await httpSvc.moderateChatMessage('Hello');
+    assert.equal(httpRes.allowed, false);
+    assert.equal(httpRes.status, 'unavailable');
+    assert.equal(httpLogger.errors.length, 1);
+    assert.equal(httpLogger.errors[0].includes('AQ.FakeTestKey'), false);
+    assert.equal(httpLogger.errors[0].includes('AIzaSyFakeKey'), false);
+    assert.ok(httpLogger.errors[0].includes('[REDACTED_KEY]'));
+    assert.ok(httpLogger.errors[0].includes('"httpStatus":403'));
+    assert.ok(httpLogger.errors[0].includes('"errorStatus":"PERMISSION_DENIED"'));
+
+    const timeoutLogger = createCaptureLogger();
+    const timeoutSvc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-2.5-flash',
+      timeoutMs: 25,
+      fetchImpl: async (_u, opts) =>
+        new Promise((_resolve, reject) => {
+          opts.signal.addEventListener('abort', () => {
+            const abortErr = new Error('aborted');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          });
+        }),
+      logger: timeoutLogger,
+    });
+    const timeoutRes = await timeoutSvc.moderateChatMessage('Hello');
+    assert.equal(timeoutRes.allowed, false);
+    assert.equal(timeoutRes.status, 'unavailable');
+    assert.ok(timeoutLogger.errors[0].includes('"timedOut":true'));
+    assert.ok(timeoutLogger.errors[0].includes('"timeoutMs":25'));
+
+    const missingKeyLogger = createCaptureLogger();
+    const missingKeySvc = createModerationService({
+      apiKey: '',
+      model: 'gemini-2.5-flash',
+      logger: missingKeyLogger,
+    });
+    const missingRes = await missingKeySvc.moderateChatMessage('Hello');
+    assert.equal(missingRes.allowed, false);
+    assert.equal(missingRes.status, 'unavailable');
+    assert.ok(missingKeyLogger.warnings[0].includes('GEMINI_API_KEY is missing or placeholder'));
+  });
+});
