@@ -701,4 +701,195 @@ describe('Gemini moderationService hardening', () => {
     assert.equal(missingRes.status, 'unavailable');
     assert.ok(missingKeyLogger.warnings[0].includes('GEMINI_API_KEY is missing or placeholder'));
   });
+
+  it('succeeds on first attempt with no retries when Gemini returns 200', async () => {
+    let calls = 0;
+    const sleeps = [];
+    const svc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-2.5-flash',
+      sleepImpl: async (ms) => sleeps.push(ms),
+      fetchImpl: async () => {
+        calls += 1;
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ approved: true, categories: [], reason: '' }) }] } },
+            ],
+          }),
+        };
+      },
+      logger: createCaptureLogger(),
+    });
+
+    const res = await svc.moderateChatMessage('What a ball!');
+    assert.equal(res.allowed, true);
+    assert.equal(calls, 1);
+    assert.deepEqual(sleeps, []);
+  });
+
+  it('retries transient 503 with jittered backoff (~500ms, ~1500ms) and succeeds on retry', async () => {
+    let calls = 0;
+    const sleeps = [];
+    const logger = createCaptureLogger();
+    const svc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-3.5-flash-lite',
+      rng: () => 0.5, // jitterFactor = 1.0 -> exact 500ms, 1500ms
+      sleepImpl: async (ms) => sleeps.push(ms),
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls < 3) {
+          return {
+            ok: false,
+            status: 503,
+            text: async () =>
+              JSON.stringify({
+                error: { code: 503, status: 'UNAVAILABLE', message: 'This model is currently experiencing high demand.' },
+              }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ approved: true, categories: [], reason: '' }) }] } },
+            ],
+          }),
+        };
+      },
+      logger,
+    });
+
+    const res = await svc.moderateChatMessage('Go India!');
+    assert.equal(res.allowed, true);
+    assert.equal(calls, 3);
+    assert.deepEqual(sleeps, [500, 1500]);
+    assert.equal(logger.warnings.length, 2);
+    assert.ok(logger.warnings[0].includes('attempt 1/3'));
+    assert.ok(logger.warnings[1].includes('attempt 2/3'));
+    assert.equal(logger.errors.length, 0);
+  });
+
+  it('fails closed after repeated 503 responses (3 total attempts)', async () => {
+    let calls = 0;
+    const sleeps = [];
+    const logger = createCaptureLogger();
+    const svc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-3.5-flash-lite',
+      rng: () => 0.5,
+      sleepImpl: async (ms) => sleeps.push(ms),
+      fetchImpl: async () => {
+        calls += 1;
+        return {
+          ok: false,
+          status: 503,
+          text: async () => JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'High demand.' } }),
+        };
+      },
+      logger,
+    });
+
+    const res = await svc.moderateChatMessage('Hello fan chat');
+    assert.equal(res.allowed, false);
+    assert.equal(res.status, 'unavailable');
+    assert.equal(calls, 3);
+    assert.deepEqual(sleeps, [500, 1500]);
+    assert.equal(logger.errors.length, 1);
+    assert.ok(logger.errors[0].includes('attempt 3/3, retries exhausted'));
+    assert.ok(logger.errors[0].includes('"httpStatus":503'));
+  });
+
+  it('retries 429 honoring Retry-After header and fails closed if Retry-After exceeds overall timeout', async () => {
+    let calls = 0;
+    const sleeps = [];
+    const logger = createCaptureLogger();
+    const svc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-3.5-flash-lite',
+      timeoutMs: 5000,
+      overallTimeoutMs: 10000,
+      sleepImpl: async (ms) => sleeps.push(ms),
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            ok: false,
+            status: 429,
+            headers: new Map([['retry-after', '1']]),
+            text: async () => JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Rate limited.' } }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify({ approved: true, categories: [], reason: '' }) }] } },
+            ],
+          }),
+        };
+      },
+      logger,
+    });
+
+    const okRes = await svc.moderateChatMessage('Six!');
+    assert.equal(okRes.allowed, true);
+    assert.equal(calls, 2);
+    assert.deepEqual(sleeps, [1000]);
+
+    // Excessive Retry-After (> overall timeout budget) must fail closed immediately without sleeping
+    const longSleeps = [];
+    const shortBudgetLogger = createCaptureLogger();
+    const shortSvc = createModerationService({
+      apiKey: 'test-key-value',
+      model: 'gemini-3.5-flash-lite',
+      timeoutMs: 2000,
+      overallTimeoutMs: 2000,
+      sleepImpl: async (ms) => longSleeps.push(ms),
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: new Map([['retry-after', '30']]),
+        text: async () => JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Try later.' } }),
+      }),
+      logger: shortBudgetLogger,
+    });
+
+    const bailRes = await shortSvc.moderateChatMessage('Six!');
+    assert.equal(bailRes.allowed, false);
+    assert.equal(bailRes.status, 'unavailable');
+    assert.deepEqual(longSleeps, []);
+    assert.ok(shortBudgetLogger.errors[0].includes('Insufficient time budget to retry'));
+  });
+
+  it('never retries permanent HTTP errors (400, 401, 403, 404)', async () => {
+    for (const status of [400, 401, 403, 404]) {
+      let calls = 0;
+      const sleeps = [];
+      const logger = createCaptureLogger();
+      const svc = createModerationService({
+        apiKey: 'test-key-value',
+        model: 'gemini-3.5-flash-lite',
+        sleepImpl: async (ms) => sleeps.push(ms),
+        fetchImpl: async () => {
+          calls += 1;
+          return {
+            ok: false,
+            status,
+            text: async () => JSON.stringify({ error: { code: status, status: 'PERMANENT', message: 'Bad request' } }),
+          };
+        },
+        logger,
+      });
+
+      const res = await svc.moderateChatMessage('Hello');
+      assert.equal(res.allowed, false, `HTTP ${status} must fail closed`);
+      assert.equal(res.status, 'unavailable', `HTTP ${status} must return unavailable`);
+      assert.equal(calls, 1, `HTTP ${status} must not be retried`);
+      assert.deepEqual(sleeps, [], `HTTP ${status} must not sleep`);
+      assert.ok(logger.errors[0].includes('non-retryable'));
+    }
+  });
 });

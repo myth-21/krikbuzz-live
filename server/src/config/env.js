@@ -34,6 +34,24 @@ const PLACEHOLDER_JWT_SECRETS = new Set([
   'replace_with_a_strong_random_secret_min_32_chars',
 ]);
 
+export const PLACEHOLDER_GEMINI_KEYS = new Set([
+  'replace_with_your_gemini_api_key',
+  'your_gemini_api_key_here',
+]);
+
+export const isPlaceholderGeminiKey = (rawKey) => {
+  if (typeof rawKey !== 'string') return false;
+  const trimmed = rawKey.trim();
+  return trimmed.length > 0 && PLACEHOLDER_GEMINI_KEYS.has(trimmed);
+};
+
+export const getGeminiConfigDiagnostics = () => ({
+  geminiKeyPresent: Boolean(env.geminiApiKey),
+  geminiKeyIsPlaceholder: isPlaceholderGeminiKey(env.geminiApiKey),
+  geminiModel: env.geminiModel,
+  nodeEnv: env.nodeEnv,
+});
+
 const parseIntervalMs = (rawValue) => {
   const parsed = Number(rawValue ?? 3000);
   if (!Number.isInteger(parsed) || parsed < 1000) {

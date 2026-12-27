@@ -1,6 +1,6 @@
 import http from 'node:http';
 import app from './app.js';
-import { env, validateEnv } from './config/env.js';
+import { env, getGeminiConfigDiagnostics, validateEnv } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { ensureDemoMatch } from './services/matchInitService.js';
 import { startDemoSimulator, stopDemoSimulator } from './services/matchSimulator.js';
@@ -15,6 +15,7 @@ const startServer = async () => {
   const { warnings, errors } = validateEnv();
 
   warnings.forEach((warning) => console.warn(`[env] Warning: ${warning}`));
+  console.log('[env] Moderation config:', JSON.stringify(getGeminiConfigDiagnostics()));
 
   if (errors.length > 0) {
     errors.forEach((error) => console.error(`[env] Error: ${error}`));
