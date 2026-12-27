@@ -1,37 +1,219 @@
 @import "tailwindcss";
 
 @theme {
-  --color-stadium-950: #060b14;
-  --color-stadium-900: #0c1424;
-  --color-stadium-800: #131e33;
-  --color-stadium-700: #1e2d4a;
-  --color-pitch-400: #34d399;
-  --color-pitch-500: #10b981;
-  --color-pitch-600: #059669;
-  --color-scoreboard-amber: #f59e0b;
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-display: "Outfit", "Inter", system-ui, sans-serif;
+  --font-score: "Barlow Condensed", "Outfit", "Inter", system-ui, sans-serif;
+
+  /* Semantic theme colors mapped dynamically to Light / Dark CSS variables */
+  --color-canvas: var(--bg-page);
+  --color-surface: var(--bg-surface);
+  --color-surface-muted: var(--bg-surface-muted);
+  --color-header: var(--bg-header);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-line: var(--border-default);
+  --color-line-strong: var(--border-strong);
+  --color-pitch: var(--accent-primary);
+  --color-pitch-hover: var(--accent-primary-hover);
+  --color-pitch-ink: var(--accent-primary-ink);
+  --color-pitch-soft: var(--accent-soft);
+  --color-pitch-text: var(--accent-text);
+  --color-gold: var(--gold-text);
+  --color-gold-soft: var(--gold-soft);
+  --color-gold-border: var(--gold-border);
+  --color-ball: var(--cricket-red);
+  --color-ball-soft: var(--cricket-red-soft);
+  --color-focus: var(--focus-ring);
+}
+
+/* =========================================================
+   LIGHT MODE — Pavilion Daylight (independently designed)
+   Warm cream/ivory ground, classic cricket-outfield green,
+   deep readable ink, heritage gold accents.
+   ========================================================= */
+:root,
+[data-theme="light"] {
+  --bg-page: #f5f2ea;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #ebe6da;
+  --bg-header: rgba(245, 242, 234, 0.95);
+  --text-primary: #111a15;
+  --text-secondary: #2b3a33;
+  --text-muted: #4b5d54;
+  --border-default: #cfc8b8;
+  --border-strong: #928c7d;
+
+  --accent-primary: #0b6b3a;
+  --accent-primary-hover: #08542d;
+  --accent-primary-ink: #ffffff;
+  --accent-soft: #e0efe6;
+  --accent-text: #08562e;
+
+  --gold-text: #855800;
+  --gold-soft: #fbf0d3;
+  --gold-border: #cfa034;
+
+  --cricket-red: #9f1b2b;
+  --cricket-red-soft: #fbe9ec;
+
+  --focus-ring: #0b6b3a;
+  --card-shadow: 0 8px 24px -10px rgba(17, 26, 21, 0.14), 0 1px 3px rgba(17, 26, 21, 0.08);
+  --hero-glow-a: rgba(11, 107, 58, 0.11);
+  --hero-glow-b: rgba(190, 140, 28, 0.10);
+  --turf-stripe: rgba(11, 107, 58, 0.038);
+  --field-outer: #177847;
+  --field-inner: #1d8a53;
+  --field-stripe: rgba(255, 255, 255, 0.08);
+  --pitch-strip: #e6d3ad;
+  --pitch-crease: #ffffff;
+}
+
+/* =========================================================
+   DARK MODE — Night Stadium Floodlights (independently designed)
+   Deep charcoal-midnight navy, stadium green & electric mint,
+   crisp white typography, warm scoreboard gold.
+   ========================================================= */
+[data-theme="dark"] {
+  --bg-page: #0a111a;
+  --bg-surface: #121d2b;
+  --bg-surface-muted: #1a293b;
+  --bg-header: rgba(10, 17, 26, 0.94);
+  --text-primary: #f5f7f6;
+  --text-secondary: #d2dce6;
+  --text-muted: #9eb0c4;
+  --border-default: #2b3f57;
+  --border-strong: #4d6785;
+
+  --accent-primary: #22c58b;
+  --accent-primary-hover: #3bd9a1;
+  --accent-primary-ink: #04150e;
+  --accent-soft: rgba(34, 197, 139, 0.15);
+  --accent-text: #5be3b3;
+
+  --gold-text: #f7c755;
+  --gold-soft: rgba(247, 199, 85, 0.14);
+  --gold-border: rgba(247, 199, 85, 0.45);
+
+  --cricket-red: #ff7a86;
+  --cricket-red-soft: rgba(255, 122, 134, 0.15);
+
+  --focus-ring: #5be3b3;
+  --card-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --hero-glow-a: rgba(34, 197, 139, 0.16);
+  --hero-glow-b: rgba(247, 199, 85, 0.08);
+  --turf-stripe: rgba(34, 197, 139, 0.035);
+  --field-outer: #0d4a35;
+  --field-inner: #125e43;
+  --field-stripe: rgba(91, 227, 179, 0.06);
+  --pitch-strip: #c9b184;
+  --pitch-crease: #f5f7f6;
 }
 
 @layer base {
   html {
-    background-color: var(--color-stadium-950);
-    color: #f1f5f9;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
     font-family: var(--font-sans);
+    font-size: 16px;
+    scroll-behavior: smooth;
   }
 
   body {
     min-height: 100vh;
+    font-size: 1.0625rem; /* 17px — comfortable for older & younger readers */
+    line-height: 1.6;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
     background-image:
-      radial-gradient(ellipse 80% 45% at 50% -15%, rgba(16, 185, 129, 0.14), transparent 70%),
-      radial-gradient(ellipse 50% 35% at 90% 10%, rgba(56, 189, 248, 0.06), transparent 70%);
+      radial-gradient(ellipse 80% 42% at 50% -10%, var(--hero-glow-a), transparent 68%),
+      radial-gradient(ellipse 55% 35% at 92% 8%, var(--hero-glow-b), transparent 70%);
     background-attachment: fixed;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  /* Strong keyboard focus indicator for WCAG 2.2 AA accessibility */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }
 
-.pitch-grid {
-  background-image:
-    linear-gradient(rgba(30, 45, 74, 0.25) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(30, 45, 74, 0.25) 1px, transparent 1px);
-  background-size: 40px 40px;
+/* Mown cricket outfield stripe backdrop */
+.outfield-stripes {
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--turf-stripe) 0px,
+    var(--turf-stripe) 48px,
+    transparent 48px,
+    transparent 96px
+  );
+}
+
+/* Broadcast scoreboard surface */
+.scoreboard-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--card-shadow);
+}
+
+/* Bold tabular digits for runs, wickets, overs, CRR, RRR */
+.score-num {
+  font-family: var(--font-score);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.015em;
+}
+
+/* Accessible skip link */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 50;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-ink);
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+}
+
+/* Subtle arrival highlight for new live deliveries */
+@keyframes ball-arrive {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.ball-arrive {
+  animation: ball-arrive 260ms ease-out;
+}
+
+/* Respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -1,28 +1,28 @@
 export const APP_NAME = 'Krikbuzz Live';
-export const CURRENT_PHASE = 'Phase 1 • Project Initialization';
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:5000/api';
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:5000/api'
+).replace(/\/+$/, '');
 
-export const NAV_LINKS = [{ label: 'Home', to: '/' }];
+export const NAV_LINKS = [
+  { label: 'Home', to: '/' },
+  { label: 'Live Matches', to: '/matches' },
+];
 
-export const ARCHITECTURE_MODULES = [
+export const PLATFORM_HIGHLIGHTS = [
   {
-    phase: 'Phase 1',
-    title: 'React + Vite + Tailwind',
+    title: 'Real-Time Scoreboard',
     description:
-      'Modular client shell with React Router, reusable Axios API instance, dark stadium theme, and live health probe.',
+      'Designed around instant ball-by-ball coverage, over summaries, and crisp match state visibility.',
   },
   {
-    phase: 'Phase 1',
-    title: 'Express + MongoDB Core',
+    title: 'Interactive Fan Zone',
     description:
-      'ES module backend with validated env config, reusable Mongoose connector, request logging, CORS, and central error handling.',
+      'Built for cricket fans to follow key moments together with match discussions and community predictions.',
   },
   {
-    phase: 'Upcoming',
-    title: 'Auth & Live Match Features',
+    title: 'AI Match Insights',
     description:
-      'JWT authentication, WebSocket ball-by-ball updates, predictions, leaderboard, fan chat, and Gemini AI commentary come in later phases.',
+      'Powered to pair live match context with intelligent commentary, momentum reads, and quick recaps.',
   },
 ];

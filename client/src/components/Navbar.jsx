@@ -1,48 +1,99 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { APP_NAME, NAV_LINKS } from '../utils/constants.js';
-import StatusBadge from './StatusBadge.jsx';
+import { useAuth } from '../hooks/useAuth.js';
+import CricketBrandMark from './CricketBrandMark.jsx';
 
-function Navbar({ status, onRecheck }) {
+function Navbar() {
+  const { user, isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
   return (
-    <header className="sticky top-0 z-20 border-b border-stadium-700/80 bg-stadium-950/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <Link to="/" className="group flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-pitch-500/40 bg-pitch-500/15 font-display text-sm font-bold text-pitch-400 transition group-hover:border-pitch-400/70 group-hover:bg-pitch-500/25">
-            KB
-          </span>
-          <div className="flex flex-col">
-            <span className="font-display text-base font-bold tracking-tight text-white">
-              {APP_NAME}
-            </span>
-            <span className="hidden text-[11px] font-medium uppercase tracking-wider text-slate-400 sm:block">
-              Match Centre Foundation
-            </span>
-          </div>
-        </Link>
+    <header className="sticky top-0 z-20 border-b border-line bg-header backdrop-blur-md">
+      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Brand */}
+          <Link to="/" className="group flex shrink-0 items-center gap-2.5 rounded-lg sm:gap-3">
+            <CricketBrandMark />
+            <div className="flex flex-col">
+              <span className="font-display text-lg font-extrabold leading-tight tracking-tight text-ink sm:text-xl">
+                {APP_NAME}
+              </span>
+              <span className="hidden text-xs font-semibold uppercase tracking-wider text-ink-muted sm:block">
+                Cricket Match Centre
+              </span>
+            </div>
+          </Link>
 
-        <nav className="flex items-center gap-4 sm:gap-6">
-          <ul className="hidden items-center gap-5 sm:flex">
-            {NAV_LINKS.map((link) => (
-              <li key={link.label}>
+          {/* Primary Nav & Actions */}
+          <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-4">
+            <ul className="hidden items-center gap-4 lg:flex">
+              {NAV_LINKS.map((link) => (
+                <li key={link.label}>
+                  <Link
+                    to={link.to}
+                    className="inline-flex min-h-[42px] items-center rounded-lg px-2.5 text-base font-semibold text-ink-secondary transition hover:bg-surface-muted hover:text-pitch-text"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+
+            {isAuthenticated ? (
+              <div className="flex items-center gap-2">
                 <Link
-                  to={link.to}
-                  className="text-sm font-medium text-slate-300 transition hover:text-pitch-400"
+                  to="/account"
+                  className="inline-flex min-h-[42px] max-w-[175px] items-center truncate rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold text-ink transition hover:border-pitch hover:text-pitch-text sm:max-w-none sm:text-base"
                 >
-                  {link.label}
+                  <span className="truncate">{user?.name}</span>
+                  <span className="ml-2 hidden rounded-md bg-pitch-soft px-2 py-0.5 text-xs font-bold uppercase text-pitch-text sm:inline">
+                    {user?.role}
+                  </span>
                 </Link>
-              </li>
-            ))}
-          </ul>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex min-h-[42px] cursor-pointer items-center rounded-xl border border-line-strong bg-surface px-3.5 text-sm font-semibold text-ink-secondary transition hover:border-ball hover:bg-ball-soft hover:text-ball sm:text-base"
+                >
+                  Log Out
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <Link
+                  to="/login"
+                  className="inline-flex min-h-[40px] items-center rounded-xl border border-line-strong bg-surface px-3 text-sm font-semibold text-ink transition hover:border-pitch hover:text-pitch-text sm:min-h-[42px] sm:px-4 sm:text-base"
+                >
+                  Log In
+                </Link>
+                <Link
+                  to="/signup"
+                  className="inline-flex min-h-[40px] items-center rounded-xl bg-pitch px-3 text-sm font-bold text-pitch-ink shadow-sm transition hover:bg-pitch-hover sm:min-h-[42px] sm:px-4 sm:text-base"
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
+          </nav>
+        </div>
 
-          <button
-            type="button"
-            onClick={onRecheck}
-            title="Click to re-check backend /api/health"
-            className="cursor-pointer transition hover:opacity-90"
-          >
-            <StatusBadge status={status} compact />
-          </button>
-        </nav>
+        {/* Mobile navigation row so links stay accessible below lg breakpoint */}
+        <div className="mt-3 flex items-center gap-4 border-t border-line pt-3 lg:hidden">
+          {NAV_LINKS.map((link) => (
+            <Link
+              key={link.label}
+              to={link.to}
+              className="inline-flex min-h-[38px] items-center text-sm font-semibold text-ink-secondary hover:text-pitch-text"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </div>
       </div>
     </header>
   );
